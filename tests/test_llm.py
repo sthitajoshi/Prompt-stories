@@ -1,0 +1,164 @@
+"""
+Tests for llm.py (the LLM adapter).
+
+These never talk to a real Ollama. Each test swaps requests.post or
+requests.get for a fake that returns exactly the reply we want to test,
+so the tests are fast and give the same result every time.
+"""
+
+import json
+from unittest.mock import Mock
+
+import pytest
+import requests
+
+import llm
+
+
+# ---------------------------------------------------------------------------
+# Helpers that build fake Ollama replies
+# ---------------------------------------------------------------------------
+def fake_reply(body, status=200):
+    """Build a fake HTTP reply that looks like one from Ollama."""
+    reply = Mock(status_code=status, text=json.dumps(body))
+    reply.json.return_value = body
+    if status >= 400:
+        reply.raise_for_status.side_effect = requests.exceptions.HTTPError(str(status))
+    return reply
+
+
+def story_reply(title="A Title", story="Once upon a time."):
+    """A successful reply: the model's JSON answer sits inside Ollama's "response" field."""
+    return fake_reply({"response": json.dumps({"title": title, "story": story}), "eval_count": 42})
+
+
+def use_fake_post(monkeypatch, reply=None, error=None):
+    """Make requests.post return `reply` (or raise `error`). Returns a list of the calls made."""
+    calls = []
+
+    def fake_post(url, **kwargs):
+        calls.append({"url": url, **kwargs})
+        if error:
+            raise error
+        return reply
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    return calls
+
+
+def use_fake_get(monkeypatch, reply=None, error=None):
+    """Make requests.get return `reply` (or raise `error`)."""
+
+    def fake_get(url, **kwargs):
+        if error:
+            raise error
+        return reply
+
+    monkeypatch.setattr(llm.requests, "get", fake_get)
+
+
+# ---------------------------------------------------------------------------
+# generate_story
+# ---------------------------------------------------------------------------
+def test_returns_title_and_story(monkeypatch):
+    use_fake_post(monkeypatch, story_reply("  The Night Light ", "Unit 7 was scared.\n\nThen..."))
+
+    result = llm.generate_story("a robot")
+
+    assert result == {"title": "The Night Light", "story": "Unit 7 was scared.\n\nThen..."}
+
+
+def test_sends_prompt_model_and_schema_to_ollama(monkeypatch):
+    calls = use_fake_post(monkeypatch, story_reply())
+
+    llm.generate_story("a robot afraid of the dark")
+
+    sent = calls[0]["json"]
+    assert calls[0]["url"] == llm.OLLAMA_GENERATE_URL
+    assert sent["model"] == llm.MODEL_NAME
+    assert "a robot afraid of the dark" in sent["prompt"]
+    assert sent["format"] == llm.STORY_SCHEMA
+    assert sent["stream"] is False
+
+
+def test_blank_title_becomes_untitled(monkeypatch):
+    use_fake_post(monkeypatch, story_reply(title="   "))
+
+    assert llm.generate_story("x")["title"] == "Untitled"
+
+
+@pytest.mark.parametrize(
+    "network_error, expected_error",
+    [
+        (requests.exceptions.ConnectionError(), llm.LLMUnavailable),
+        (requests.exceptions.Timeout(), llm.LLMTimeout),
+    ],
+)
+def test_network_problems_become_llm_errors(monkeypatch, network_error, expected_error):
+    use_fake_post(monkeypatch, error=network_error)
+
+    with pytest.raises(expected_error):
+        llm.generate_story("x")
+
+
+def test_ollama_error_is_a_bad_answer_without_raw_details(monkeypatch):
+    use_fake_post(monkeypatch, fake_reply({"error": "model not found"}, status=404))
+
+    with pytest.raises(llm.LLMBadAnswer) as caught:
+        llm.generate_story("x")
+
+    # Ollama's raw error goes to the log, never into the message for the user.
+    assert "model not found" not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "model_answer",
+    [
+        "plain text, not JSON",
+        json.dumps({"story": "has no title field"}),
+        json.dumps(["a", "list", "instead", "of", "an", "object"]),
+    ],
+)
+def test_answer_in_the_wrong_shape_is_a_bad_answer(monkeypatch, model_answer):
+    use_fake_post(monkeypatch, fake_reply({"response": model_answer}))
+
+    with pytest.raises(llm.LLMBadAnswer):
+        llm.generate_story("x")
+
+
+def test_empty_story_is_a_bad_answer(monkeypatch):
+    use_fake_post(monkeypatch, story_reply(story="   "))
+
+    with pytest.raises(llm.LLMBadAnswer):
+        llm.generate_story("x")
+
+
+# ---------------------------------------------------------------------------
+# check_ready
+# ---------------------------------------------------------------------------
+def test_ready_when_model_is_installed(monkeypatch):
+    use_fake_get(monkeypatch, fake_reply({"models": [{"name": llm.MODEL_NAME}]}))
+
+    llm.check_ready()  # no error means ready
+
+
+def test_model_name_without_tag_matches_latest(monkeypatch):
+    monkeypatch.setattr(llm, "MODEL_NAME", "llama3.2")
+    use_fake_get(monkeypatch, fake_reply({"models": [{"name": "llama3.2:latest"}]}))
+
+    llm.check_ready()
+
+
+def test_missing_model_is_reported(monkeypatch):
+    monkeypatch.setattr(llm, "MODEL_NAME", "llama3.2")
+    use_fake_get(monkeypatch, fake_reply({"models": [{"name": "qwen2.5:latest"}]}))
+
+    with pytest.raises(llm.ModelNotInstalled):
+        llm.check_ready()
+
+
+def test_ollama_not_running_is_reported(monkeypatch):
+    use_fake_get(monkeypatch, error=requests.exceptions.ConnectionError())
+
+    with pytest.raises(llm.LLMUnavailable):
+        llm.check_ready()
