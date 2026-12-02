@@ -1,0 +1,406 @@
+/* Prompt Stories - styling. Nothing here affects how the app works.
+ *
+ * Design idea: a calm, bright space. White base, soft pastel colours that
+ * drift slowly in the background, lots of breathing room, and a reading
+ * view that feels like a quiet page in a good book.
+ */
+
+/* ---------------------------------------------------------------------------
+   Colours live in one place. Change them here to retheme the whole page.
+   --------------------------------------------------------------------------- */
+:root {
+  --bg: #fbfcff;            /* almost-white with a hint of blue */
+  --text: #1f2440;          /* deep ink blue, softer than black */
+  --muted: #6b7194;
+  --card: rgba(255, 255, 255, 0.72);
+  --border: rgba(120, 130, 200, 0.18);
+
+  /* Calm pastel family */
+  --sky: #8ec5ff;
+  --lavender: #b8a6ff;
+  --pink: #ffb3d1;
+  --mint: #9ee6cf;
+  --peach: #ffd2a8;
+
+  /* Main accent: a gentle sky-to-lavender-to-pink gradient */
+  --accent: #6c63ff;
+  --gradient: linear-gradient(120deg, #5aa9ff 0%, #8b7bff 50%, #ff8fbf 100%);
+
+  --shadow: 0 20px 50px -20px rgba(80, 90, 180, 0.25);
+  --radius: 22px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  overflow-x: hidden;
+}
+
+::selection {
+  background: var(--lavender);
+  color: #fff;
+}
+
+/* ---------------------------------------------------------------------------
+   Background: three big blurred colour blobs that drift very slowly.
+   The slow movement makes the page feel alive but relaxed.
+   --------------------------------------------------------------------------- */
+.aura {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+
+.blob {
+  position: absolute;
+  width: 46vmax;
+  height: 46vmax;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.55;
+  animation: drift 24s ease-in-out infinite alternate;
+}
+
+.blob-1 { background: var(--sky);      top: -18vmax; left: -12vmax; }
+.blob-2 { background: var(--pink);     top: -10vmax; right: -16vmax; animation-delay: -8s; }
+.blob-3 { background: var(--mint);     bottom: -22vmax; left: 20vw;  animation-delay: -16s; }
+
+@keyframes drift {
+  from { transform: translate(0, 0) scale(1); }
+  to   { transform: translate(6vmax, 4vmax) scale(1.12); }
+}
+
+/* ---------------------------------------------------------------------------
+   Layout
+   --------------------------------------------------------------------------- */
+.container {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 80px 16px 40px;
+}
+
+/* ---------------------------------------------------------------------------
+   1. Welcome
+   --------------------------------------------------------------------------- */
+.hero {
+  text-align: center;
+  margin-bottom: 48px;
+  animation: rise 0.9s ease-out both;
+}
+
+.greeting {
+  display: inline-block;
+  margin: 0 0 20px;
+  padding: 6px 16px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--accent);
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+}
+
+h1 {
+  margin: 0;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: clamp(2.3rem, 7vw, 3.8rem);
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+}
+
+/* The word "story" gets the colourful gradient */
+.glow {
+  font-style: italic;
+  font-weight: 400;
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.subtitle {
+  margin: 20px 0 0;
+  font-size: 1.1rem;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------------------
+   2. Prompt card (frosted glass)
+   --------------------------------------------------------------------------- */
+.prompt-card {
+  padding: 28px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+  animation: rise 0.9s 0.15s ease-out both;
+}
+
+label {
+  display: block;
+  margin-bottom: 12px;
+  font-weight: 600;
+  font-size: 1rem;
+}
+
+/* Text box and button sit side by side, and stack on narrow screens. */
+.input-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+input {
+  flex: 1 1 280px;
+  padding: 16px 18px;
+  font: inherit;
+  font-size: 1.05rem;
+  color: var(--text);
+  background: #fff;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  outline: none;
+  transition: border-color 0.25s, box-shadow 0.25s;
+}
+
+input::placeholder {
+  color: #a3a8c6;
+}
+
+input:focus {
+  border-color: var(--lavender);
+  box-shadow: 0 0 0 5px rgba(139, 123, 255, 0.15);
+}
+
+#generate-button {
+  flex: 0 0 auto;
+  padding: 16px 26px;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: var(--gradient);
+  background-size: 160% 100%;
+  border: none;
+  border-radius: 14px;
+  box-shadow: 0 10px 24px -10px rgba(108, 99, 255, 0.6);
+  cursor: pointer;
+  transition: background-position 0.5s, transform 0.15s, box-shadow 0.25s;
+}
+
+#generate-button:hover {
+  background-position: 100% 0;
+  box-shadow: 0 14px 28px -10px rgba(255, 120, 180, 0.6);
+}
+
+#generate-button:active {
+  transform: scale(0.97);
+}
+
+#generate-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+/* Example idea chips, each a different pastel */
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.chip {
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.chip:nth-child(1) { background: #e3f1ff; }
+.chip:nth-child(2) { background: #fff0e3; }
+.chip:nth-child(3) { background: #ffe8f2; }
+.chip:nth-child(4) { background: #ece8ff; }
+
+.chip:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 14px -6px rgba(80, 90, 180, 0.35);
+}
+
+/* ---------------------------------------------------------------------------
+   3a. Waiting: a soft colourful orb that "breathes"
+   --------------------------------------------------------------------------- */
+.loader {
+  margin-top: 56px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.orb {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 22px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, var(--sky), var(--lavender), var(--pink), var(--mint), var(--sky));
+  filter: blur(2px);
+  animation: breathe 3.2s ease-in-out infinite, spin 8s linear infinite;
+}
+
+@keyframes breathe {
+  0%, 100% { transform: scale(0.85); opacity: 0.7; }
+  50%      { transform: scale(1.1);  opacity: 1; }
+}
+
+@keyframes spin {
+  to { rotate: 360deg; }
+}
+
+#loader-text {
+  font-size: 1.05rem;
+  transition: opacity 0.4s;
+}
+
+/* ---------------------------------------------------------------------------
+   3b. Error
+   --------------------------------------------------------------------------- */
+.error {
+  margin-top: 28px;
+  padding: 16px 20px;
+  color: #b4235a;
+  background: #fff0f5;
+  border: 1px solid #ffd3e3;
+  border-radius: 14px;
+}
+
+/* ---------------------------------------------------------------------------
+   4. Reading view: generous spacing, a book serif, comfortable line length
+   --------------------------------------------------------------------------- */
+.story {
+  position: relative;
+  margin-top: 56px;
+  padding: 56px clamp(24px, 7vw, 72px) 44px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+/* A thin rainbow line across the top of the page */
+.story::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 5px;
+  background: var(--gradient);
+}
+
+.story-meta {
+  margin: 0 0 14px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.story h2 {
+  margin: 0 0 36px;
+  text-align: center;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: clamp(1.8rem, 5vw, 2.4rem);
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.story-body p {
+  margin: 0 0 1.3em;
+  font-family: "Lora", Georgia, serif;
+  font-size: 1.18rem;
+  line-height: 1.9;
+  color: #2a2f4d;
+  /* Each paragraph fades in one after another (delay is set in script.js) */
+  animation: rise 0.8s ease-out both;
+}
+
+/* Large coloured first letter of the story */
+.story-body p:first-child::first-letter {
+  float: left;
+  margin: 8px 12px 0 0;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: 3.8rem;
+  line-height: 0.8;
+  background: var(--gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.story-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 36px;
+  padding-top: 28px;
+  border-top: 1px solid var(--border);
+}
+
+.soft-button {
+  padding: 12px 22px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text);
+  background: #f3f4fd;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.2s, transform 0.15s;
+}
+
+.soft-button:hover {
+  background: #e9ebfc;
+  transform: translateY(-1px);
+}
+
+.soft-button.primary {
+  color: #fff;
+  background: var(--gradient);
+  border-color: transparent;
+}
+
+/* ---------------------------------------------------------------------------
+   Shared entrance animation and footer
+   --------------------------------------------------------------------------- */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.footer {
+  margin-top: 64px;
+  text-align: center;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Respect people who turn off animations in their system settings */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

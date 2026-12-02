@@ -1,0 +1,92 @@
+"""
+Prompt Stories - backend server.
+
+This file has two jobs:
+  1. Serve the web page (the files inside the "static" folder).
+  2. Provide one API endpoint, POST /story, that takes the user's prompt,
+     sends it to a local LLM (running in Ollama), and returns the story.
+
+Flow of one request:
+  Browser --(POST /story {prompt})--> this server --(POST /api/generate)--> Ollama
+  Browser <--------({story})--------- this server <-------({response})----- Ollama
+"""
+
+import os
+
+import requests
+from flask import Flask, jsonify, request
+
+# ---------------------------------------------------------------------------
+# Settings. Change these here (or with environment variables) and nothing else
+# in the app needs to change.
+# ---------------------------------------------------------------------------
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/generate")
+MODEL_NAME = os.environ.get(
+    "MODEL_NAME", "hf.co/MaksimPro/Qwen2.5-7B-Instruct-merged1-Q4_K_M-GGUF:latest"
+)
+MAX_PROMPT_LENGTH = 500   # characters; stops people pasting huge text
+TIMEOUT_SECONDS = 180     # local models can be slow, so give them time
+
+# The prompt template lives on the server, not in the browser.
+# The user only types the idea; the server decides how to ask the LLM.
+STORY_TEMPLATE = (
+    "Write a short story (around 300 words) based on this idea:\n\n"
+    "{prompt}\n\n"
+    "Give the story a title on the first line. Use plain text only."
+)
+
+# static_url_path="" means files in /static are served from the site root,
+# so static/index.html is available at http://localhost:5000/index.html
+app = Flask(__name__, static_folder="static", static_url_path="")
+
+
+@app.get("/")
+def home():
+    """Send the main web page to the browser."""
+    return app.send_static_file("index.html")
+
+
+@app.post("/story")
+def create_story():
+    """Receive a prompt, ask the LLM for a story, return it as JSON."""
+
+    # 1. Read and validate the input from the browser.
+    data = request.get_json(silent=True) or {}
+    prompt = str(data.get("prompt", "")).strip()
+
+    if not prompt:
+        return jsonify(error="Please enter a prompt first."), 400
+    if len(prompt) > MAX_PROMPT_LENGTH:
+        return jsonify(error=f"Prompt is too long (max {MAX_PROMPT_LENGTH} characters)."), 400
+
+    # 2. Send the request to Ollama.
+    #    "stream": False means Ollama sends the whole story back in one reply.
+    try:
+        response = requests.post(
+            OLLAMA_URL,
+            json={
+                "model": MODEL_NAME,
+                "prompt": STORY_TEMPLATE.format(prompt=prompt),
+                "stream": False,
+            },
+            timeout=TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+    except requests.exceptions.ConnectionError:
+        return jsonify(error="Cannot reach the LLM. Is Ollama running?"), 503
+    except requests.exceptions.Timeout:
+        return jsonify(error="The LLM took too long to answer. Please try again."), 504
+    except requests.exceptions.HTTPError:
+        return jsonify(error=f"The LLM returned an error: {response.text}"), 502
+
+    # 3. Pull the story text out of Ollama's reply and send it to the browser.
+    story = response.json().get("response", "").strip()
+    if not story:
+        return jsonify(error="The LLM returned an empty story. Please try again."), 502
+
+    return jsonify(story=story)
+
+
+if __name__ == "__main__":
+    # debug=True reloads the server when you edit this file. Turn it off for real use.
+    app.run(host="127.0.0.1", port=5000, debug=True)

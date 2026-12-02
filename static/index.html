@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prompt Stories</title>
+
+  <!-- Fonts: Plus Jakarta Sans for the interface, Lora for reading the story,
+       Fraunces for big headings. -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;1,9..144,400&family=Lora:ital,wght@0,400;0,500;1,400&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Soft coloured shapes that drift slowly behind the page (pure decoration) -->
+  <div class="aura" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+  </div>
+
+  <main class="container">
+
+    <!-- 1. Welcome: a calm greeting before anything else -->
+    <header class="hero">
+      <p id="greeting" class="greeting">Hello there</p>
+      <h1>Every small idea<br>has a <span class="glow">story</span> inside it.</h1>
+      <p class="subtitle">Write one line. Take a breath. Let the story unfold.</p>
+    </header>
+
+    <!-- 2. The prompt: one text box and one button -->
+    <form id="story-form" class="prompt-card">
+      <label for="prompt-input">What's your story about?</label>
+      <div class="input-row">
+        <input
+          type="text"
+          id="prompt-input"
+          placeholder="A quiet lighthouse that collects lost songs…"
+          maxlength="500"
+          autocomplete="off"
+          required
+        >
+        <button type="submit" id="generate-button">Write my story</button>
+      </div>
+
+      <!-- Example ideas. Clicking one fills the text box (see script.js). -->
+      <div class="examples">
+        <button type="button" class="chip" data-idea="A whale who sings lullabies to ships">🌊 Ocean lullaby</button>
+        <button type="button" class="chip" data-idea="The last dragon opens a tiny bakery">🐉 Dragon's bakery</button>
+        <button type="button" class="chip" data-idea="A letter that arrives 100 years late">✉️ A late letter</button>
+        <button type="button" class="chip" data-idea="A girl who can hear what the moon is thinking">🌙 Moon thoughts</button>
+      </div>
+    </form>
+
+    <!-- 3a. Waiting: a gently breathing orb while the AI writes -->
+    <div id="loader" class="loader" hidden>
+      <div class="orb"></div>
+      <p id="loader-text">Gathering the first words…</p>
+    </div>
+
+    <!-- 3b. Error message, shown if something goes wrong -->
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <!-- 4. Reading: the story, laid out like a page you want to read -->
+    <article id="story" class="story" hidden>
+      <p id="story-meta" class="story-meta"></p>
+      <h2 id="story-title"></h2>
+      <div id="story-body" class="story-body"></div>
+
+      <div class="story-actions">
+        <button type="button" id="copy-button" class="soft-button">Copy story</button>
+        <button type="button" id="again-button" class="soft-button primary">Write another</button>
+      </div>
+    </article>
+
+    <footer class="footer">Made with a local AI · nothing leaves your computer</footer>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>

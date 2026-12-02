@@ -1,0 +1,167 @@
+// Prompt Stories - frontend logic.
+//
+// What this file does:
+//   1. Greets the visitor based on the time of day.
+//   2. Waits for the user to submit the form.
+//   3. Sends the prompt to our backend (POST /story).
+//   4. Shows the story (or an error message) on the page.
+
+// Grab the elements from index.html that we need to work with.
+const greeting = document.getElementById("greeting");
+const form = document.getElementById("story-form");
+const promptInput = document.getElementById("prompt-input");
+const button = document.getElementById("generate-button");
+const loader = document.getElementById("loader");
+const loaderText = document.getElementById("loader-text");
+const errorBox = document.getElementById("error");
+const storyBox = document.getElementById("story");
+const storyMeta = document.getElementById("story-meta");
+const storyTitle = document.getElementById("story-title");
+const storyBody = document.getElementById("story-body");
+const copyButton = document.getElementById("copy-button");
+const againButton = document.getElementById("again-button");
+
+// Gentle messages shown one after another while the AI is writing.
+const WAITING_MESSAGES = [
+  "Gathering the first words…",
+  "Imagining the characters…",
+  "Painting the scenery…",
+  "Finding the right ending…",
+  "Almost there, take a breath…",
+];
+let waitingTimer = null;
+
+// ---------------------------------------------------------------------------
+// 1. Greeting
+// ---------------------------------------------------------------------------
+const hour = new Date().getHours();
+if (hour < 12) greeting.textContent = "☀️ Good morning";
+else if (hour < 18) greeting.textContent = "🌤️ Good afternoon";
+else greeting.textContent = "🌙 Good evening";
+
+// Clicking an example chip copies its idea into the input box.
+document.querySelectorAll(".chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    promptInput.value = chip.dataset.idea;
+    promptInput.focus();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2 + 3. Submit the prompt and ask the backend for a story
+// ---------------------------------------------------------------------------
+form.addEventListener("submit", async (event) => {
+  event.preventDefault(); // stop the browser from reloading the page
+
+  const prompt = promptInput.value.trim();
+  if (!prompt) {
+    showError("Please write a small idea first.");
+    return;
+  }
+
+  setLoading(true);
+
+  try {
+    // Send the prompt to the backend as JSON.
+    const response = await fetch("/story", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: prompt }),
+    });
+
+    const data = await response.json();
+
+    if (response.ok) {
+      showStory(data.story, prompt);
+    } else {
+      showError(data.error || "Something went wrong.");
+    }
+  } catch (error) {
+    // fetch() itself failed: the backend server is probably not running.
+    showError("Could not reach the server. Is app.py running?");
+  } finally {
+    setLoading(false);
+  }
+});
+
+// Turn the "loading" state on or off.
+function setLoading(isLoading) {
+  button.disabled = isLoading;
+  button.textContent = isLoading ? "Writing…" : "Write my story";
+  loader.hidden = !isLoading;
+
+  if (isLoading) {
+    errorBox.hidden = true;
+    storyBox.hidden = true;
+
+    // Change the waiting message every 4 seconds.
+    let index = 0;
+    loaderText.textContent = WAITING_MESSAGES[0];
+    waitingTimer = setInterval(() => {
+      index = (index + 1) % WAITING_MESSAGES.length;
+      loaderText.textContent = WAITING_MESSAGES[index];
+    }, 4000);
+  } else {
+    clearInterval(waitingTimer);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4. Show the story
+// ---------------------------------------------------------------------------
+// The server asks the LLM to put the title on the first line, so we split
+// that off and show it as a heading. Each paragraph becomes its own <p>.
+// We always use textContent (never innerHTML) so text from the LLM is shown
+// as plain text and can never run as code on the page.
+function showStory(story, prompt) {
+  const lines = story.split("\n");
+  const title = lines[0].replace(/[*#"]/g, "").replace(/^title:\s*/i, "").trim();
+  const paragraphs = lines
+    .slice(1)
+    .join("\n")
+    .split(/\n\s*\n/)            // a blank line separates paragraphs
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+
+  // Small line above the title: reading time and the original idea.
+  const wordCount = paragraphs.join(" ").split(/\s+/).length;
+  const minutes = Math.max(1, Math.round(wordCount / 200));
+  storyMeta.textContent = `${minutes} min read · from “${prompt}”`;
+
+  storyTitle.textContent = title;
+
+  // Build one <p> per paragraph, each fading in a little after the last.
+  storyBody.innerHTML = ""; // clear the previous story (safe: no LLM text here)
+  paragraphs.forEach((text, i) => {
+    const p = document.createElement("p");
+    p.textContent = text;
+    p.style.animationDelay = `${i * 0.25}s`;
+    storyBody.appendChild(p);
+  });
+
+  errorBox.hidden = true;
+  storyBox.hidden = false;
+  storyBox.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// Show an error message.
+function showError(message) {
+  errorBox.textContent = message;
+  errorBox.hidden = false;
+  storyBox.hidden = true;
+}
+
+// "Copy story" button: copies the title and text to the clipboard.
+copyButton.addEventListener("click", async () => {
+  const text = storyTitle.textContent + "\n\n" + storyBody.innerText;
+  await navigator.clipboard.writeText(text);
+  copyButton.textContent = "Copied ✓";
+  setTimeout(() => (copyButton.textContent = "Copy story"), 2000);
+});
+
+// "Write another" button: go back to the top and start fresh.
+againButton.addEventListener("click", () => {
+  promptInput.value = "";
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  promptInput.focus({ preventScroll: true });
+});
