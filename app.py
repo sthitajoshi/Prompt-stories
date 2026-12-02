@@ -15,6 +15,9 @@ Flow of one request:
   Browser <----({title, story})------ app.py <-----{title, story}------- llm.py <-- Ollama
 """
 
+import logging
+import os
+
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
 
@@ -81,5 +84,10 @@ def handle_unexpected_error(error):
 
 
 if __name__ == "__main__":
-    # debug=True reloads the server when you edit this file. Turn it off for real use.
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    # Show INFO messages (like "Story written in 41.2s") in the terminal.
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    # Debug mode reloads the server when you edit code, but its error page can
+    # run code, so it is off unless you turn it on:  $env:FLASK_DEBUG = "1"
+    debug = os.environ.get("FLASK_DEBUG") == "1"
+    app.run(host="127.0.0.1", port=5000, debug=debug)

@@ -14,6 +14,7 @@ and the error classes below. Nothing else in the app has to change.
 import json
 import logging
 import os
+import time
 
 import requests
 
@@ -82,6 +83,7 @@ class ModelNotInstalled(LLMError):
 # ---------------------------------------------------------------------------
 def generate_story(prompt):
     """Ask the LLM for a story based on `prompt`. Returns {"title": ..., "story": ...}."""
+    started = time.monotonic()
 
     # 1. Send the request to Ollama.
     #    "format" makes the model answer with JSON that matches STORY_SCHEMA.
@@ -120,6 +122,14 @@ def generate_story(prompt):
     if not story:
         raise LLMBadAnswer("The LLM returned an empty story. Please try again.")
 
+    # 3. Log how long it took, so slow stories are easy to spot.
+    #    Ollama reports "eval_count": how many tokens (word pieces) it wrote.
+    log.info(
+        "Story written in %.1fs (%s tokens, model %s)",
+        time.monotonic() - started,
+        response.json().get("eval_count", "?"),
+        MODEL_NAME,
+    )
     return {"title": title or "Untitled", "story": story}
 
 

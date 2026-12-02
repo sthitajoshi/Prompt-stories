@@ -7,6 +7,7 @@ so the tests are fast and give the same result every time.
 """
 
 import json
+import logging
 from unittest.mock import Mock
 
 import pytest
@@ -79,6 +80,16 @@ def test_sends_prompt_model_and_schema_to_ollama(monkeypatch):
     assert "a robot afraid of the dark" in sent["prompt"]
     assert sent["format"] == llm.STORY_SCHEMA
     assert sent["stream"] is False
+
+
+def test_logs_time_and_token_count(monkeypatch, caplog):
+    use_fake_post(monkeypatch, story_reply())
+
+    with caplog.at_level(logging.INFO, logger="llm"):
+        llm.generate_story("x")
+
+    assert "Story written in" in caplog.text
+    assert "42 tokens" in caplog.text
 
 
 def test_blank_title_becomes_untitled(monkeypatch):
