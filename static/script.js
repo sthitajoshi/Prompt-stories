@@ -72,7 +72,7 @@ form.addEventListener("submit", async (event) => {
     const data = await response.json();
 
     if (response.ok) {
-      showStory(data.story, prompt);
+      showStory(data.title, data.story, prompt);
     } else {
       showError(data.error || "Something went wrong.");
     }
@@ -109,16 +109,12 @@ function setLoading(isLoading) {
 // ---------------------------------------------------------------------------
 // 4. Show the story
 // ---------------------------------------------------------------------------
-// The server asks the LLM to put the title on the first line, so we split
-// that off and show it as a heading. Each paragraph becomes its own <p>.
+// The server sends the title and the story as separate fields.
+// Each paragraph of the story becomes its own <p>.
 // We always use textContent (never innerHTML) so text from the LLM is shown
 // as plain text and can never run as code on the page.
-function showStory(story, prompt) {
-  const lines = story.split("\n");
-  const title = lines[0].replace(/[*#"]/g, "").replace(/^title:\s*/i, "").trim();
-  const paragraphs = lines
-    .slice(1)
-    .join("\n")
+function showStory(title, story, prompt) {
+  const paragraphs = story
     .split(/\n\s*\n/)            // a blank line separates paragraphs
     .map((p) => p.trim())
     .filter((p) => p.length > 0);

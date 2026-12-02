@@ -8,9 +8,10 @@ This file has two jobs:
 
 Flow of one request:
   Browser --(POST /story {prompt})--> this server --(POST /api/generate)--> Ollama
-  Browser <--------({story})--------- this server <-------({response})----- Ollama
+  Browser <----({title, story})------ this server <-------({response})----- Ollama
 """
 
+import json
 import os
 
 import requests
@@ -32,8 +33,22 @@ TIMEOUT_SECONDS = 180     # local models can be slow, so give them time
 STORY_TEMPLATE = (
     "Write a short story (around 300 words) based on this idea:\n\n"
     "{prompt}\n\n"
-    "Give the story a title on the first line. Use plain text only."
+    "Separate paragraphs with a blank line. "
+    'Respond in JSON with two fields: "title" (a short story title) '
+    'and "story" (the story text, plain text only).'
 )
+
+# The shape of the answer we want from the LLM. Ollama uses this schema to
+# force the model to reply with valid JSON that has exactly these fields,
+# so we never have to guess which part of the text is the title.
+STORY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string"},
+        "story": {"type": "string"},
+    },
+    "required": ["title", "story"],
+}
 
 # static_url_path="" means files in /static are served from the site root,
 # so static/index.html is available at http://localhost:5000/index.html
@@ -60,6 +75,7 @@ def create_story():
         return jsonify(error=f"Prompt is too long (max {MAX_PROMPT_LENGTH} characters)."), 400
 
     # 2. Send the request to Ollama.
+    #    "format" makes the model answer with JSON that matches STORY_SCHEMA.
     #    "stream": False means Ollama sends the whole story back in one reply.
     try:
         response = requests.post(
@@ -67,6 +83,7 @@ def create_story():
             json={
                 "model": MODEL_NAME,
                 "prompt": STORY_TEMPLATE.format(prompt=prompt),
+                "format": STORY_SCHEMA,
                 "stream": False,
             },
             timeout=TIMEOUT_SECONDS,
@@ -79,12 +96,21 @@ def create_story():
     except requests.exceptions.HTTPError:
         return jsonify(error=f"The LLM returned an error: {response.text}"), 502
 
-    # 3. Pull the story text out of Ollama's reply and send it to the browser.
-    story = response.json().get("response", "").strip()
+    # 3. Ollama puts the model's answer (a JSON string) in its "response" field.
+    #    Parse that string into a title and a story.
+    try:
+        result = json.loads(response.json()["response"])
+        title = str(result["title"]).strip()
+        story = str(result["story"]).strip()
+    except (ValueError, KeyError, TypeError):
+        app.logger.error("Unexpected answer from Ollama: %s", response.text[:500])
+        return jsonify(error="The story came back in an unexpected shape. Please try again."), 502
+
     if not story:
         return jsonify(error="The LLM returned an empty story. Please try again."), 502
 
-    return jsonify(story=story)
+    # 4. Send the title and story to the browser.
+    return jsonify(title=title or "Untitled", story=story)
 
 
 if __name__ == "__main__":
