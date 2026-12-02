@@ -234,15 +234,17 @@ def test_stream_connection_lost_midway(monkeypatch):
         list(llm.stream_story("x", "T"))
 
 
-def test_stopping_the_stream_closes_the_connection_to_ollama(monkeypatch):
+def test_stopping_the_stream_closes_the_connection_to_ollama(monkeypatch, caplog):
     reply = stream_reply("Once", " upon", " a time.")
     use_fake_post(monkeypatch, reply)
 
     story = llm.stream_story("x", "T")
-    next(story)       # read the first piece...
-    story.close()     # ...then stop, like when the user presses Stop
+    with caplog.at_level(logging.INFO, logger="llm"):
+        next(story)       # read the first piece...
+        story.close()     # ...then stop, like when the user presses Stop
 
     reply.close.assert_called_once()
+    assert "stopped early" in caplog.text
 
 
 # ---------------------------------------------------------------------------

@@ -62,6 +62,7 @@
     <div id="loader" class="loader" hidden>
       <div class="orb"></div>
       <p id="loader-text">Gathering the first words…</p>
+      <button type="button" class="link-button stop-button">Stop</button>
     </div>
 
     <!-- 3b. Error message, shown if something goes wrong -->
@@ -74,7 +75,9 @@
       <div id="story-body" class="story-body"></div>
 
       <div class="story-actions">
-        <!-- "when-done" buttons only show once the story is finished (see style.css) -->
+        <!-- "when-writing" buttons only show while the story is being written,
+             "when-done" buttons only once it is finished (see style.css) -->
+        <button type="button" class="soft-button stop-button when-writing">Stop writing</button>
         <button type="button" id="copy-button" class="soft-button when-done">Copy story</button>
         <button type="button" id="again-button" class="soft-button primary when-done">Write another</button>
       </div>

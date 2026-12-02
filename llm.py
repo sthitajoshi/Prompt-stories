@@ -236,6 +236,10 @@ def stream_story(prompt, title):
                     piece.get("eval_count", "?"),
                     MODEL_NAME,
                 )
+    except GeneratorExit:
+        # Whoever was reading the story stopped early (the user pressed Stop).
+        log.info("Story stopped early after %.1fs", time.monotonic() - started)
+        raise
     except ValueError:
         log.error("Ollama sent a line that isn't JSON while streaming")
         raise LLMBadAnswer("The story model stopped unexpectedly. Please try again.")

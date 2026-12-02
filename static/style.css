@@ -286,6 +286,24 @@ input:focus {
   transition: opacity 0.4s;
 }
 
+/* A quiet text-style button, used for "Stop" under the orb */
+.link-button {
+  margin-top: 6px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--muted);
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  color: var(--accent);
+}
+
 /* ---------------------------------------------------------------------------
    3b. Error
    --------------------------------------------------------------------------- */
@@ -378,8 +396,10 @@ input:focus {
   to { visibility: hidden; }
 }
 
-/* ...and buttons meant for a finished story stay hidden until it is done. */
-.story.writing .when-done {
+/* ...buttons meant for a finished story stay hidden until it is done,
+   and the "Stop writing" button only shows while it is being written. */
+.story.writing .when-done,
+.story:not(.writing) .when-writing {
   display: none;
 }
 

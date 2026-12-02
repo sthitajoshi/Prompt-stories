@@ -5,6 +5,7 @@
 //   2. Waits for the user to submit the form.
 //   3. Sends the prompt to the backend (POST /story/stream).
 //   4. Shows the title, then the story word by word as the AI writes it.
+//   5. Lets the user stop the story at any time.
 
 // Grab the elements from index.html that we need to work with.
 const greeting = document.getElementById("greeting");
@@ -21,6 +22,10 @@ const storyTitle = document.getElementById("story-title");
 const storyBody = document.getElementById("story-body");
 const copyButton = document.getElementById("copy-button");
 const againButton = document.getElementById("again-button");
+const stopButtons = document.querySelectorAll(".stop-button");
+
+// Lets the Stop buttons cancel the request that is currently running.
+let controller = null;
 
 // Gentle messages shown one after another while waiting for the first words.
 const WAITING_MESSAGES = [
@@ -80,6 +85,7 @@ form.addEventListener("submit", async (event) => {
     return;
   }
 
+  controller = new AbortController();
   setBusy(true);
   let storyText = ""; // everything the AI has written so far
 
@@ -88,6 +94,7 @@ form.addEventListener("submit", async (event) => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt: prompt }),
+      signal: controller.signal, // lets the Stop buttons cancel this request
     });
 
     // Problems found before the story starts (empty prompt, Ollama off)
@@ -108,17 +115,31 @@ form.addEventListener("submit", async (event) => {
         storyText += message.text;
         showStoryText(storyText);
       } else if (message.type === "done") {
-        finishStory(storyText, prompt);
+        finishStory(storyText, prompt, false);
       } else if (message.type === "error") {
         showError(message.error);
       }
     });
   } catch (error) {
-    // fetch() only fails like this when it can't reach the server at all.
-    showError("Could not reach the server. Is app.py running?");
+    if (error.name === "AbortError") {
+      // 5. The user pressed Stop. Closing the request also tells the server
+      //    (and through it, the AI) to stop writing.
+      stopStory(storyText, prompt);
+    } else {
+      // Otherwise fetch() only fails like this when it can't reach the server at all.
+      showError("Could not reach the server. Is app.py running?");
+    }
   } finally {
+    controller = null;
     setBusy(false);
   }
+});
+
+// Both Stop buttons (under the orb, and under the story) cancel the request.
+stopButtons.forEach((stopButton) => {
+  stopButton.addEventListener("click", () => {
+    if (controller) controller.abort();
+  });
 });
 
 // Read a streamed reply line by line. Each complete line is one JSON message.
@@ -205,14 +226,30 @@ function showStoryText(text) {
   });
 }
 
-// The story is complete: remove the cursor and show reading time.
-function finishStory(text, prompt) {
+// The story is complete (or was stopped): remove the cursor and update the line above the title.
+function finishStory(text, prompt, stoppedEarly) {
   storyBox.classList.remove("writing");
   notice.hidden = true; // a story arrived, so the model is clearly working now
 
-  const wordCount = text.trim().split(/\s+/).length;
-  const minutes = Math.max(1, Math.round(wordCount / 200));
-  storyMeta.textContent = `${minutes} min read · from “${prompt}”`;
+  if (stoppedEarly) {
+    storyMeta.textContent = `Stopped early · from “${prompt}”`;
+  } else {
+    const wordCount = text.trim().split(/\s+/).length;
+    const minutes = Math.max(1, Math.round(wordCount / 200));
+    storyMeta.textContent = `${minutes} min read · from “${prompt}”`;
+  }
+}
+
+// The user pressed Stop. Keep whatever was already written; if nothing was
+// written yet, quietly go back to the start.
+function stopStory(text, prompt) {
+  if (text.trim()) {
+    finishStory(text, prompt, true);
+  } else {
+    storyBox.hidden = true;
+    storyBox.classList.remove("writing");
+    promptInput.focus();
+  }
 }
 
 // Show an error message.
