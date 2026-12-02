@@ -3,8 +3,8 @@
 // What this file does:
 //   1. Greets the visitor and checks that the story model is ready.
 //   2. Waits for the user to submit the form.
-//   3. Sends the prompt to our backend (POST /story).
-//   4. Shows the story (or an error message) on the page.
+//   3. Sends the prompt to the backend (POST /story/stream).
+//   4. Shows the title, then the story word by word as the AI writes it.
 
 // Grab the elements from index.html that we need to work with.
 const greeting = document.getElementById("greeting");
@@ -22,12 +22,11 @@ const storyBody = document.getElementById("story-body");
 const copyButton = document.getElementById("copy-button");
 const againButton = document.getElementById("again-button");
 
-// Gentle messages shown one after another while the AI is writing.
+// Gentle messages shown one after another while waiting for the first words.
 const WAITING_MESSAGES = [
   "Gathering the first words…",
   "Imagining the characters…",
   "Painting the scenery…",
-  "Finding the right ending…",
   "Almost there, take a breath…",
 ];
 let waitingTimer = null;
@@ -81,89 +80,139 @@ form.addEventListener("submit", async (event) => {
     return;
   }
 
-  setLoading(true);
+  setBusy(true);
+  let storyText = ""; // everything the AI has written so far
 
   try {
-    // Send the prompt to the backend as JSON.
-    const response = await fetch("/story", {
+    const response = await fetch("/story/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ prompt: prompt }),
     });
 
-    // Only read the reply as JSON if the server really sent JSON.
-    // If something unexpected sends back an HTML page, we still show a clear message.
-    const contentType = response.headers.get("content-type") || "";
-    const data = contentType.includes("application/json") ? await response.json() : {};
-
-    if (response.ok && data.story) {
-      showStory(data.title, data.story, prompt);
-    } else {
+    // Problems found before the story starts (empty prompt, Ollama off)
+    // come back as a normal JSON error with an error status code.
+    if (!response.ok) {
+      const contentType = response.headers.get("content-type") || "";
+      const data = contentType.includes("application/json") ? await response.json() : {};
       showError(data.error || `The server had a problem (error ${response.status}). Please try again.`);
+      return;
     }
+
+    // 4. The story arrives as a stream of small JSON messages, one per line:
+    //    first {"type": "title"}, then many {"type": "text"}, then {"type": "done"}.
+    await readMessages(response, (message) => {
+      if (message.type === "title") {
+        startStory(message.title, prompt);
+      } else if (message.type === "text") {
+        storyText += message.text;
+        showStoryText(storyText);
+      } else if (message.type === "done") {
+        finishStory(storyText, prompt);
+      } else if (message.type === "error") {
+        showError(message.error);
+      }
+    });
   } catch (error) {
     // fetch() only fails like this when it can't reach the server at all.
     showError("Could not reach the server. Is app.py running?");
   } finally {
-    setLoading(false);
+    setBusy(false);
   }
 });
 
-// Turn the "loading" state on or off.
-function setLoading(isLoading) {
-  button.disabled = isLoading;
-  button.textContent = isLoading ? "Writing…" : "Write my story";
-  loader.hidden = !isLoading;
+// Read a streamed reply line by line. Each complete line is one JSON message.
+// Pieces of the reply can end in the middle of a line, so we keep the
+// unfinished part in `buffer` until the rest of it arrives.
+async function readMessages(response, onMessage) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
 
-  if (isLoading) {
-    errorBox.hidden = true;
-    storyBox.hidden = true;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
 
-    // Change the waiting message every 4 seconds.
-    let index = 0;
-    loaderText.textContent = WAITING_MESSAGES[0];
-    waitingTimer = setInterval(() => {
-      index = (index + 1) % WAITING_MESSAGES.length;
-      loaderText.textContent = WAITING_MESSAGES[index];
-    }, 4000);
-  } else {
-    clearInterval(waitingTimer);
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop(); // the last piece may be an unfinished line
+
+    for (const line of lines) {
+      if (line.trim()) onMessage(JSON.parse(line));
+    }
   }
 }
 
-// ---------------------------------------------------------------------------
-// 4. Show the story
-// ---------------------------------------------------------------------------
-// The server sends the title and the story as separate fields.
-// Each paragraph of the story becomes its own <p>.
-// We always use textContent (never innerHTML) so text from the LLM is shown
-// as plain text and can never run as code on the page.
-function showStory(title, story, prompt) {
-  const paragraphs = story
-    .split(/\n\s*\n/)            // a blank line separates paragraphs
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
+// Turn the "busy" state on or off. While busy, the button is disabled and
+// the breathing orb shows until the title arrives.
+function setBusy(isBusy) {
+  button.disabled = isBusy;
+  button.textContent = isBusy ? "Writing…" : "Write my story";
 
-  // Small line above the title: reading time and the original idea.
-  const wordCount = paragraphs.join(" ").split(/\s+/).length;
-  const minutes = Math.max(1, Math.round(wordCount / 200));
-  storyMeta.textContent = `${minutes} min read · from “${prompt}”`;
+  if (isBusy) {
+    errorBox.hidden = true;
+    storyBox.hidden = true;
+    showLoader();
+  } else {
+    hideLoader();
+  }
+}
 
+function showLoader() {
+  loader.hidden = false;
+  // Change the waiting message every 4 seconds.
+  let index = 0;
+  loaderText.textContent = WAITING_MESSAGES[0];
+  waitingTimer = setInterval(() => {
+    index = (index + 1) % WAITING_MESSAGES.length;
+    loaderText.textContent = WAITING_MESSAGES[index];
+  }, 4000);
+}
+
+function hideLoader() {
+  loader.hidden = true;
+  clearInterval(waitingTimer);
+}
+
+// ---------------------------------------------------------------------------
+// 4. Show the story as it is written
+// ---------------------------------------------------------------------------
+// The title has arrived: swap the orb for the story card.
+function startStory(title, prompt) {
+  hideLoader();
+  storyMeta.textContent = `Writing… · from “${prompt}”`;
   storyTitle.textContent = title;
-
-  // Build one <p> per paragraph, each fading in a little after the last.
   storyBody.innerHTML = ""; // clear the previous story (safe: no LLM text here)
-  paragraphs.forEach((text, i) => {
-    const p = document.createElement("p");
-    p.textContent = text;
-    p.style.animationDelay = `${i * 0.25}s`;
-    storyBody.appendChild(p);
-  });
-
-  errorBox.hidden = true;
-  notice.hidden = true; // a story arrived, so the model is clearly working now
+  storyBox.classList.add("writing"); // shows the blinking cursor (see style.css)
   storyBox.hidden = false;
   storyBox.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+// Show the story so far. This runs again every time new words arrive.
+// Each paragraph gets its own <p>, and new paragraphs are added as they begin.
+// We always use textContent (never innerHTML) so text from the LLM is shown
+// as plain text and can never run as code on the page.
+function showStoryText(text) {
+  const paragraphs = text.split(/\n\s*\n/); // a blank line separates paragraphs
+
+  paragraphs.forEach((paragraphText, i) => {
+    let p = storyBody.children[i];
+    if (!p) {
+      p = document.createElement("p");
+      storyBody.appendChild(p);
+    }
+    p.textContent = paragraphText.trim();
+  });
+}
+
+// The story is complete: remove the cursor and show reading time.
+function finishStory(text, prompt) {
+  storyBox.classList.remove("writing");
+  notice.hidden = true; // a story arrived, so the model is clearly working now
+
+  const wordCount = text.trim().split(/\s+/).length;
+  const minutes = Math.max(1, Math.round(wordCount / 200));
+  storyMeta.textContent = `${minutes} min read · from “${prompt}”`;
 }
 
 // Show an error message.
@@ -171,6 +220,7 @@ function showError(message) {
   errorBox.textContent = message;
   errorBox.hidden = false;
   storyBox.hidden = true;
+  storyBox.classList.remove("writing");
 }
 
 // "Copy story" button: copies the title and text to the clipboard.

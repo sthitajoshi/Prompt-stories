@@ -6,6 +6,8 @@ is responsible for: checking input, turning LLM errors into the right HTTP
 status codes, and always answering with JSON.
 """
 
+import json
+
 import pytest
 
 import app as app_module
@@ -114,6 +116,79 @@ def test_unexpected_crash_still_returns_json(client, monkeypatch):
     assert response.status_code == 500
     assert response.is_json
     assert "secret internal detail" not in response.get_json()["error"]  # details stay in the log
+
+
+# ---------------------------------------------------------------------------
+# POST /story/stream
+# ---------------------------------------------------------------------------
+def read_messages(response):
+    """Turn a streamed reply (one JSON object per line) into a list of messages."""
+    return [json.loads(line) for line in response.get_data(as_text=True).splitlines()]
+
+
+def fake_stream(prompt, title):
+    yield "Once"
+    yield " upon a time."
+
+
+def test_stream_sends_title_then_text_then_done(client, monkeypatch):
+    monkeypatch.setattr(llm, "generate_title", lambda prompt: "The Cat")
+    monkeypatch.setattr(llm, "stream_story", fake_stream)
+
+    response = client.post("/story/stream", json={"prompt": "a cat"})
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/x-ndjson"
+    assert read_messages(response) == [
+        {"type": "title", "title": "The Cat"},
+        {"type": "text", "text": "Once"},
+        {"type": "text", "text": " upon a time."},
+        {"type": "done"},
+    ]
+
+
+def test_stream_rejects_empty_prompt(client):
+    response = client.post("/story/stream", json={"prompt": " "})
+
+    assert response.status_code == 400
+    assert "error" in response.get_json()
+
+
+def test_stream_gives_a_normal_error_if_the_llm_is_down_before_starting(client, monkeypatch):
+    monkeypatch.setattr(llm, "generate_title", raise_error(llm.LLMUnavailable("Start Ollama")))
+
+    response = client.post("/story/stream", json={"prompt": "a cat"})
+
+    assert response.status_code == 503
+    assert response.get_json() == {"error": "Start Ollama"}
+
+
+def test_stream_sends_an_error_message_if_the_llm_fails_midway(client, monkeypatch):
+    def failing_stream(prompt, title):
+        yield "Once"
+        raise llm.LLMBadAnswer("The story model stopped unexpectedly.")
+
+    monkeypatch.setattr(llm, "generate_title", lambda prompt: "T")
+    monkeypatch.setattr(llm, "stream_story", failing_stream)
+
+    messages = read_messages(client.post("/story/stream", json={"prompt": "a cat"}))
+
+    assert messages[-1] == {"type": "error", "error": "The story model stopped unexpectedly."}
+    assert {"type": "done"} not in messages
+
+
+def test_stream_hides_details_of_unexpected_crashes(client, monkeypatch):
+    def crashing_stream(prompt, title):
+        yield "Once"
+        raise RuntimeError("secret internal detail")
+
+    monkeypatch.setattr(llm, "generate_title", lambda prompt: "T")
+    monkeypatch.setattr(llm, "stream_story", crashing_stream)
+
+    messages = read_messages(client.post("/story/stream", json={"prompt": "a cat"}))
+
+    assert messages[-1]["type"] == "error"
+    assert "secret internal detail" not in messages[-1]["error"]
 
 
 # ---------------------------------------------------------------------------

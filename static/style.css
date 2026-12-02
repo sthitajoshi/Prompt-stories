@@ -361,6 +361,33 @@ input:focus {
   color: transparent;
 }
 
+/* While the story is still being written ("writing" is added by script.js):
+   a soft blinking cursor follows the newest words... */
+.story.writing .story-body p:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin-left: 3px;
+  vertical-align: text-bottom;
+  background: var(--accent);
+  animation: blink 1s steps(2, start) infinite;
+}
+
+@keyframes blink {
+  to { visibility: hidden; }
+}
+
+/* ...and buttons meant for a finished story stay hidden until it is done. */
+.story.writing .when-done {
+  display: none;
+}
+
+/* A paragraph that has just started but has no words yet takes no space. */
+.story-body p:empty {
+  display: none;
+}
+
 .story-actions {
   display: flex;
   flex-wrap: wrap;

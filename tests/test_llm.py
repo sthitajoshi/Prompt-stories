@@ -146,6 +146,106 @@ def test_empty_story_is_a_bad_answer(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# generate_title
+# ---------------------------------------------------------------------------
+def test_title_is_returned_and_schema_is_sent(monkeypatch):
+    calls = use_fake_post(monkeypatch, fake_reply({"response": json.dumps({"title": " Moonlit Letters "})}))
+
+    title = llm.generate_title("a letter that arrives 100 years late")
+
+    assert title == "Moonlit Letters"
+    sent = calls[0]["json"]
+    assert "a letter that arrives 100 years late" in sent["prompt"]
+    assert sent["format"] == llm.TITLE_SCHEMA
+    assert sent["keep_alive"] == llm.KEEP_ALIVE
+
+
+def test_title_in_the_wrong_shape_falls_back_to_untitled(monkeypatch):
+    use_fake_post(monkeypatch, fake_reply({"response": "not JSON"}))
+
+    assert llm.generate_title("x") == "Untitled"  # a bad title must not stop the story
+
+
+def test_title_when_ollama_is_off(monkeypatch):
+    use_fake_post(monkeypatch, error=requests.exceptions.ConnectionError())
+
+    with pytest.raises(llm.LLMUnavailable):
+        llm.generate_title("x")
+
+
+# ---------------------------------------------------------------------------
+# stream_story
+# ---------------------------------------------------------------------------
+def stream_reply(*pieces, error=None):
+    """A fake streaming reply: one JSON line per piece, then a "done" line (or an error line)."""
+    lines = [json.dumps({"response": piece, "done": False}).encode() for piece in pieces]
+    if error:
+        lines.append(json.dumps({"error": error}).encode())
+    else:
+        lines.append(json.dumps({"response": "", "done": True, "eval_count": 7}).encode())
+    reply = Mock(status_code=200)
+    reply.iter_lines.return_value = lines
+    return reply
+
+
+def test_stream_yields_the_story_piece_by_piece(monkeypatch):
+    use_fake_post(monkeypatch, stream_reply("Once", " upon", " a time."))
+
+    pieces = list(llm.stream_story("a cat", "The Cat"))
+
+    assert pieces == ["Once", " upon", " a time."]
+
+
+def test_stream_asks_ollama_to_stream_with_the_title(monkeypatch):
+    calls = use_fake_post(monkeypatch, stream_reply("Once"))
+
+    list(llm.stream_story("a cat", "The Cat Who Knew"))
+
+    assert calls[0]["stream"] is True               # requests reads the reply bit by bit
+    sent = calls[0]["json"]
+    assert sent["stream"] is True                   # Ollama sends the reply bit by bit
+    assert "The Cat Who Knew" in sent["prompt"]
+    assert "a cat" in sent["prompt"]
+    assert sent["keep_alive"] == llm.KEEP_ALIVE
+
+
+def test_stream_error_from_ollama_is_a_bad_answer(monkeypatch):
+    use_fake_post(monkeypatch, stream_reply("Once", error="out of memory"))
+
+    with pytest.raises(llm.LLMBadAnswer) as caught:
+        list(llm.stream_story("x", "T"))
+
+    assert "out of memory" not in str(caught.value)
+
+
+def test_stream_when_ollama_is_off(monkeypatch):
+    use_fake_post(monkeypatch, error=requests.exceptions.ConnectionError())
+
+    with pytest.raises(llm.LLMUnavailable):
+        list(llm.stream_story("x", "T"))
+
+
+def test_stream_connection_lost_midway(monkeypatch):
+    reply = stream_reply()
+    reply.iter_lines.side_effect = requests.exceptions.ChunkedEncodingError()
+    use_fake_post(monkeypatch, reply)
+
+    with pytest.raises(llm.LLMUnavailable):
+        list(llm.stream_story("x", "T"))
+
+
+def test_stopping_the_stream_closes_the_connection_to_ollama(monkeypatch):
+    reply = stream_reply("Once", " upon", " a time.")
+    use_fake_post(monkeypatch, reply)
+
+    story = llm.stream_story("x", "T")
+    next(story)       # read the first piece...
+    story.close()     # ...then stop, like when the user presses Stop
+
+    reply.close.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
 # warm_up
 # ---------------------------------------------------------------------------
 def test_warm_up_loads_the_model_without_a_prompt(monkeypatch):

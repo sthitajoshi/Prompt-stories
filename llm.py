@@ -2,12 +2,15 @@
 Prompt Stories - LLM adapter.
 
 This is the only file that knows about Ollama. The web layer (app.py) uses
-just two functions and never sees Ollama's URLs or reply format:
+these functions and never sees Ollama's URLs or reply format:
 
-    generate_story(prompt) -> {"title": "...", "story": "..."}
-    check_ready()          -> returns nothing if the LLM is ready, raises LLMError if not
+    generate_story(prompt)      -> {"title": "...", "story": "..."}   (all at once)
+    generate_title(prompt)      -> "A short title"                      (quick)
+    stream_story(prompt, title) -> yields the story piece by piece      (as it is written)
+    check_ready()               -> returns nothing if the LLM is ready, raises LLMError if not
+    warm_up()                   -> loads the model ahead of time
 
-To use a different LLM later, rewrite this file but keep those two functions
+To use a different LLM later, rewrite this file but keep those functions
 and the error classes below. Nothing else in the app has to change.
 """
 
@@ -33,8 +36,12 @@ TIMEOUT_SECONDS = 180     # local models can be slow, so give them time
 KEEP_ALIVE = "30m"        # keep the model in memory this long after the last story
                           # (Ollama's default is 5 minutes, then the next story waits to reload it)
 
-# The prompt template lives on the server, not in the browser.
-# The user only types the idea; this file decides how to ask the LLM.
+# ---------------------------------------------------------------------------
+# Prompt templates. They live on the server, not in the browser: the user
+# only types the idea, and this file decides how to ask the LLM.
+# ---------------------------------------------------------------------------
+
+# Used by generate_story: the whole story and its title in one JSON answer.
 STORY_TEMPLATE = (
     "Write a short story (around 300 words) based on this idea:\n\n"
     "{prompt}\n\n"
@@ -43,9 +50,25 @@ STORY_TEMPLATE = (
     'and "story" (the story text, plain text only).'
 )
 
-# The shape of the answer we want from the LLM. Ollama uses this schema to
-# force the model to reply with valid JSON that has exactly these fields,
-# so we never have to guess which part of the text is the title.
+# Used by generate_title: just a title, so it comes back in a second or two.
+TITLE_TEMPLATE = (
+    "Suggest a short, evocative title (at most six words) for a short story "
+    "based on this idea:\n\n"
+    "{prompt}\n\n"
+    'Respond in JSON with one field: "title".'
+)
+
+# Used by stream_story: plain text (no JSON), so every word can be shown as
+# soon as it is written. The title is passed in so the story matches it.
+STREAM_STORY_TEMPLATE = (
+    'Write a short story (around 300 words) called "{title}", based on this idea:\n\n'
+    "{prompt}\n\n"
+    "Separate paragraphs with a blank line. "
+    "Write only the story itself: no title, no headings, plain text only."
+)
+
+# The shapes of the JSON answers we want. Ollama uses these schemas to force
+# the model to reply with valid JSON that has exactly these fields.
 STORY_SCHEMA = {
     "type": "object",
     "properties": {
@@ -53,6 +76,12 @@ STORY_SCHEMA = {
         "story": {"type": "string"},
     },
     "required": ["title", "story"],
+}
+
+TITLE_SCHEMA = {
+    "type": "object",
+    "properties": {"title": {"type": "string"}},
+    "required": ["title"],
 }
 
 
@@ -81,26 +110,13 @@ class ModelNotInstalled(LLMError):
 
 
 # ---------------------------------------------------------------------------
-# The two functions the rest of the app uses
+# Talking to Ollama (used by the functions below)
 # ---------------------------------------------------------------------------
-def generate_story(prompt):
-    """Ask the LLM for a story based on `prompt`. Returns {"title": ..., "story": ...}."""
-    started = time.monotonic()
-
-    # 1. Send the request to Ollama.
-    #    "format" makes the model answer with JSON that matches STORY_SCHEMA.
-    #    "stream": False means Ollama sends the whole story back in one reply.
+def _send_to_ollama(payload, stream=False):
+    """POST `payload` to Ollama's generate endpoint. Turns network problems into LLM errors."""
     try:
         response = requests.post(
-            OLLAMA_GENERATE_URL,
-            json={
-                "model": MODEL_NAME,
-                "prompt": STORY_TEMPLATE.format(prompt=prompt),
-                "format": STORY_SCHEMA,
-                "stream": False,
-                "keep_alive": KEEP_ALIVE,
-            },
-            timeout=TIMEOUT_SECONDS,
+            OLLAMA_GENERATE_URL, json=payload, stream=stream, timeout=TIMEOUT_SECONDS
         )
         response.raise_for_status()
     except requests.exceptions.ConnectionError:
@@ -111,6 +127,25 @@ def generate_story(prompt):
         # Keep Ollama's raw error in the server log; the user gets a calm message.
         log.error("Ollama error %s: %s", response.status_code, response.text[:500])
         raise LLMBadAnswer("The story model ran into a problem. Please try again in a moment.")
+    return response
+
+
+# ---------------------------------------------------------------------------
+# The functions the rest of the app uses
+# ---------------------------------------------------------------------------
+def generate_story(prompt):
+    """Ask the LLM for a whole story in one go. Returns {"title": ..., "story": ...}."""
+    started = time.monotonic()
+
+    # 1. Ask Ollama. "format" makes the model answer with JSON matching STORY_SCHEMA,
+    #    and "stream": False means the whole answer comes back in one reply.
+    response = _send_to_ollama({
+        "model": MODEL_NAME,
+        "prompt": STORY_TEMPLATE.format(prompt=prompt),
+        "format": STORY_SCHEMA,
+        "stream": False,
+        "keep_alive": KEEP_ALIVE,
+    })
 
     # 2. Ollama puts the model's answer (a JSON string) in its "response" field.
     #    Parse that string into a title and a story.
@@ -134,6 +169,83 @@ def generate_story(prompt):
         MODEL_NAME,
     )
     return {"title": title or "Untitled", "story": story}
+
+
+def generate_title(prompt):
+    """Ask the LLM for a short title for the idea. Quick, because it is only a few words."""
+    started = time.monotonic()
+    response = _send_to_ollama({
+        "model": MODEL_NAME,
+        "prompt": TITLE_TEMPLATE.format(prompt=prompt),
+        "format": TITLE_SCHEMA,
+        "stream": False,
+        "keep_alive": KEEP_ALIVE,
+    })
+
+    try:
+        title = str(json.loads(response.json()["response"])["title"]).strip()
+    except (ValueError, KeyError, TypeError):
+        # A missing title shouldn't stop the story, so fall back instead of failing.
+        log.warning("Unexpected title answer from Ollama: %s", response.text[:500])
+        title = ""
+
+    log.info("Title written in %.1fs", time.monotonic() - started)
+    return title or "Untitled"
+
+
+def stream_story(prompt, title):
+    """Yield the story piece by piece (a few letters at a time) as the LLM writes it."""
+    started = time.monotonic()
+    first_words_after = None
+
+    # "stream": True makes Ollama send one small JSON object per line as it writes:
+    #   {"response": "Once", "done": false}
+    #   {"response": " upon", "done": false}
+    #   ...
+    #   {"response": "", "done": true, "eval_count": 380}
+    response = _send_to_ollama(
+        {
+            "model": MODEL_NAME,
+            "prompt": STREAM_STORY_TEMPLATE.format(prompt=prompt, title=title),
+            "stream": True,
+            "keep_alive": KEEP_ALIVE,
+        },
+        stream=True,
+    )
+
+    try:
+        for line in response.iter_lines():
+            if not line:
+                continue
+            piece = json.loads(line)
+
+            if "error" in piece:
+                log.error("Ollama error while streaming: %s", piece["error"])
+                raise LLMBadAnswer("The story model stopped unexpectedly. Please try again.")
+
+            if piece.get("response"):
+                if first_words_after is None:
+                    first_words_after = time.monotonic() - started
+                yield piece["response"]
+
+            if piece.get("done"):
+                log.info(
+                    "Story streamed in %.1fs (first words after %.1fs, %s tokens, model %s)",
+                    time.monotonic() - started,
+                    first_words_after or 0,
+                    piece.get("eval_count", "?"),
+                    MODEL_NAME,
+                )
+    except ValueError:
+        log.error("Ollama sent a line that isn't JSON while streaming")
+        raise LLMBadAnswer("The story model stopped unexpectedly. Please try again.")
+    except requests.exceptions.RequestException:
+        # The connection dropped (or went silent too long) in the middle of the story.
+        raise LLMUnavailable("Lost the connection to the story model. Please try again.")
+    finally:
+        # Always close the connection. If the user pressed Stop, this is also
+        # what tells Ollama to stop writing.
+        response.close()
 
 
 def warm_up():
