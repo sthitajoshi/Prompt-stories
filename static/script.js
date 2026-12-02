@@ -1,13 +1,14 @@
 // Prompt Stories - frontend logic.
 //
 // What this file does:
-//   1. Greets the visitor based on the time of day.
+//   1. Greets the visitor and checks that the story model is ready.
 //   2. Waits for the user to submit the form.
 //   3. Sends the prompt to our backend (POST /story).
 //   4. Shows the story (or an error message) on the page.
 
 // Grab the elements from index.html that we need to work with.
 const greeting = document.getElementById("greeting");
+const notice = document.getElementById("notice");
 const form = document.getElementById("story-form");
 const promptInput = document.getElementById("prompt-input");
 const button = document.getElementById("generate-button");
@@ -38,6 +39,27 @@ const hour = new Date().getHours();
 if (hour < 12) greeting.textContent = "☀️ Good morning";
 else if (hour < 18) greeting.textContent = "🌤️ Good afternoon";
 else greeting.textContent = "🌙 Good evening";
+
+// Health check: when the page opens, ask the server whether the story model
+// is ready, so a problem shows up before the user writes anything.
+async function checkHealth() {
+  try {
+    const response = await fetch("/health");
+    const data = await response.json().catch(() => ({})); // {} if the reply isn't JSON
+    if (!data.ok) {
+      showNotice(data.error || "The story model isn't ready yet.");
+    }
+  } catch (error) {
+    showNotice("Could not reach the server. Is app.py running?");
+  }
+}
+
+function showNotice(message) {
+  notice.textContent = message;
+  notice.hidden = false;
+}
+
+checkHealth();
 
 // Clicking an example chip copies its idea into the input box.
 document.querySelectorAll(".chip").forEach((chip) => {
@@ -139,6 +161,7 @@ function showStory(title, story, prompt) {
   });
 
   errorBox.hidden = true;
+  notice.hidden = true; // a story arrived, so the model is clearly working now
   storyBox.hidden = false;
   storyBox.scrollIntoView({ behavior: "smooth", block: "start" });
 }

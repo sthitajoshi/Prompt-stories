@@ -1,10 +1,11 @@
 """
 Prompt Stories - backend server.
 
-This file has two jobs:
+This file has three jobs:
   1. Serve the web page (the files inside the "static" folder).
-  2. Provide one API endpoint, POST /story, that takes the user's prompt,
-     sends it to a local LLM (running in Ollama), and returns the story.
+  2. POST /story: take the user's prompt, send it to a local LLM
+     (running in Ollama), and return the title and story.
+  3. GET /health: tell the page whether Ollama and the model are ready.
 
 Flow of one request:
   Browser --(POST /story {prompt})--> this server --(POST /api/generate)--> Ollama
@@ -22,7 +23,9 @@ from werkzeug.exceptions import HTTPException
 # Settings. Change these here (or with environment variables) and nothing else
 # in the app needs to change.
 # ---------------------------------------------------------------------------
-OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434/api/generate")
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+OLLAMA_GENERATE_URL = f"{OLLAMA_BASE_URL}/api/generate"   # writes text
+OLLAMA_TAGS_URL = f"{OLLAMA_BASE_URL}/api/tags"           # lists installed models
 MODEL_NAME = os.environ.get(
     "MODEL_NAME", "hf.co/MaksimPro/Qwen2.5-7B-Instruct-merged1-Q4_K_M-GGUF:latest"
 )
@@ -80,7 +83,7 @@ def create_story():
     #    "stream": False means Ollama sends the whole story back in one reply.
     try:
         response = requests.post(
-            OLLAMA_URL,
+            OLLAMA_GENERATE_URL,
             json={
                 "model": MODEL_NAME,
                 "prompt": STORY_TEMPLATE.format(prompt=prompt),
@@ -114,6 +117,23 @@ def create_story():
 
     # 4. Send the title and story to the browser.
     return jsonify(title=title or "Untitled", story=story)
+
+
+@app.get("/health")
+def health():
+    """Check that Ollama is running and the story model is installed."""
+    try:
+        response = requests.get(OLLAMA_TAGS_URL, timeout=5)
+        response.raise_for_status()
+    except requests.exceptions.RequestException:
+        return jsonify(ok=False, error="The story model isn't running. Start Ollama, then refresh this page."), 503
+
+    installed = [model["name"] for model in response.json().get("models", [])]
+    # Ollama adds ":latest" when a model has no version tag, so accept both forms.
+    if MODEL_NAME not in installed and f"{MODEL_NAME}:latest" not in installed:
+        return jsonify(ok=False, error=f"The model {MODEL_NAME} isn't installed. Run: ollama pull {MODEL_NAME}"), 503
+
+    return jsonify(ok=True, model=MODEL_NAME)
 
 
 @app.errorhandler(Exception)
