@@ -80,6 +80,7 @@ def test_sends_prompt_model_and_schema_to_ollama(monkeypatch):
     assert "a robot afraid of the dark" in sent["prompt"]
     assert sent["format"] == llm.STORY_SCHEMA
     assert sent["stream"] is False
+    assert sent["keep_alive"] == llm.KEEP_ALIVE
 
 
 def test_logs_time_and_token_count(monkeypatch, caplog):
@@ -142,6 +143,23 @@ def test_empty_story_is_a_bad_answer(monkeypatch):
 
     with pytest.raises(llm.LLMBadAnswer):
         llm.generate_story("x")
+
+
+# ---------------------------------------------------------------------------
+# warm_up
+# ---------------------------------------------------------------------------
+def test_warm_up_loads_the_model_without_a_prompt(monkeypatch):
+    calls = use_fake_post(monkeypatch, fake_reply({"done": True}))
+
+    llm.warm_up()
+
+    assert calls[0]["json"] == {"model": llm.MODEL_NAME, "keep_alive": llm.KEEP_ALIVE}
+
+
+def test_warm_up_never_raises_when_ollama_is_off(monkeypatch):
+    use_fake_post(monkeypatch, error=requests.exceptions.ConnectionError())
+
+    llm.warm_up()  # no exception: the health check reports the problem instead
 
 
 # ---------------------------------------------------------------------------

@@ -17,6 +17,7 @@ Flow of one request:
 
 import logging
 import os
+import threading
 
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
@@ -86,6 +87,10 @@ def handle_unexpected_error(error):
 if __name__ == "__main__":
     # Show INFO messages (like "Story written in 41.2s") in the terminal.
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    # Load the model in the background while the server starts,
+    # so the first visitor doesn't have to wait for it.
+    threading.Thread(target=llm.warm_up, daemon=True).start()
 
     # Debug mode reloads the server when you edit code, but its error page can
     # run code, so it is off unless you turn it on:  $env:FLASK_DEBUG = "1"

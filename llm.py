@@ -30,6 +30,8 @@ MODEL_NAME = os.environ.get(
     "MODEL_NAME", "hf.co/MaksimPro/Qwen2.5-7B-Instruct-merged1-Q4_K_M-GGUF:latest"
 )
 TIMEOUT_SECONDS = 180     # local models can be slow, so give them time
+KEEP_ALIVE = "30m"        # keep the model in memory this long after the last story
+                          # (Ollama's default is 5 minutes, then the next story waits to reload it)
 
 # The prompt template lives on the server, not in the browser.
 # The user only types the idea; this file decides how to ask the LLM.
@@ -96,6 +98,7 @@ def generate_story(prompt):
                 "prompt": STORY_TEMPLATE.format(prompt=prompt),
                 "format": STORY_SCHEMA,
                 "stream": False,
+                "keep_alive": KEEP_ALIVE,
             },
             timeout=TIMEOUT_SECONDS,
         )
@@ -131,6 +134,24 @@ def generate_story(prompt):
         MODEL_NAME,
     )
     return {"title": title or "Untitled", "story": story}
+
+
+def warm_up():
+    """Load the model into memory ahead of time, so the first story starts faster.
+
+    Sending Ollama a request with no prompt just loads the model. This never
+    raises: if Ollama isn't running, the health check tells the user instead.
+    """
+    try:
+        response = requests.post(
+            OLLAMA_GENERATE_URL,
+            json={"model": MODEL_NAME, "keep_alive": KEEP_ALIVE},
+            timeout=TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        log.info("Model %s is loaded and ready", MODEL_NAME)
+    except requests.exceptions.RequestException as error:
+        log.warning("Could not warm up the model: %s", error)
 
 
 def check_ready():
