@@ -26,7 +26,9 @@ log = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 # Settings. Change these here (or with environment variables).
 # ---------------------------------------------------------------------------
-OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+# 127.0.0.1 rather than "localhost": on Windows, "localhost" tries IPv6 first,
+# and since Ollama only listens on IPv4, every request lost about 2 seconds.
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
 OLLAMA_GENERATE_URL = f"{OLLAMA_BASE_URL}/api/generate"   # writes text
 OLLAMA_TAGS_URL = f"{OLLAMA_BASE_URL}/api/tags"           # lists installed models
 MODEL_NAME = os.environ.get(
