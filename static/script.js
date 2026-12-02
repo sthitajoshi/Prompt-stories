@@ -69,15 +69,18 @@ form.addEventListener("submit", async (event) => {
       body: JSON.stringify({ prompt: prompt }),
     });
 
-    const data = await response.json();
+    // Only read the reply as JSON if the server really sent JSON.
+    // If something unexpected sends back an HTML page, we still show a clear message.
+    const contentType = response.headers.get("content-type") || "";
+    const data = contentType.includes("application/json") ? await response.json() : {};
 
-    if (response.ok) {
+    if (response.ok && data.story) {
       showStory(data.title, data.story, prompt);
     } else {
-      showError(data.error || "Something went wrong.");
+      showError(data.error || `The server had a problem (error ${response.status}). Please try again.`);
     }
   } catch (error) {
-    // fetch() itself failed: the backend server is probably not running.
+    // fetch() only fails like this when it can't reach the server at all.
     showError("Could not reach the server. Is app.py running?");
   } finally {
     setLoading(false);

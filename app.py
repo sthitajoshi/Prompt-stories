@@ -16,6 +16,7 @@ import os
 
 import requests
 from flask import Flask, jsonify, request
+from werkzeug.exceptions import HTTPException
 
 # ---------------------------------------------------------------------------
 # Settings. Change these here (or with environment variables) and nothing else
@@ -94,7 +95,9 @@ def create_story():
     except requests.exceptions.Timeout:
         return jsonify(error="The LLM took too long to answer. Please try again."), 504
     except requests.exceptions.HTTPError:
-        return jsonify(error=f"The LLM returned an error: {response.text}"), 502
+        # Keep Ollama's raw error in the server log; show the user a calm message.
+        app.logger.error("Ollama error %s: %s", response.status_code, response.text[:500])
+        return jsonify(error="The story model ran into a problem. Please try again in a moment."), 502
 
     # 3. Ollama puts the model's answer (a JSON string) in its "response" field.
     #    Parse that string into a title and a story.
@@ -111,6 +114,15 @@ def create_story():
 
     # 4. Send the title and story to the browser.
     return jsonify(title=title or "Untitled", story=story)
+
+
+@app.errorhandler(Exception)
+def handle_unexpected_error(error):
+    """If anything crashes, still answer with JSON instead of an HTML error page."""
+    if isinstance(error, HTTPException):
+        return error  # normal HTTP errors (like 404 Not Found) keep their usual response
+    app.logger.exception("Unexpected error")
+    return jsonify(error="Something went wrong on the server. Please try again."), 500
 
 
 if __name__ == "__main__":
